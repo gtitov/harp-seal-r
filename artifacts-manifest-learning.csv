@@ -1,0 +1,6 @@
+"artifact","path"
+"dynamic_layers","dynamic_layers.rds"
+"subset_layer_names","subset_baseline_layer_names.rds"
+"seal_range_df","seal_range_df.rds"
+"seal_range_raster","seal_range_raster.tif"
+"model","cat_model.cbm"
