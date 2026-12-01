@@ -17,6 +17,7 @@ library(biooracler)
 library(sf)
 library(ggplot2)
 library(ggcorrplot)
+library(tmap)
 
 library(usdm)
 
@@ -29,6 +30,52 @@ library(pdp)
 # library(tidyterra)
 # source("./scripts/degree_labels.R")
 ```
+## Utility functions
+
+```{r}
+download_slice = function(scenario_value, decade_start, layers_to_filter) {
+    scenario_layers = layers_to_filter |> 
+        filter(scenario == scenario_value)
+
+    time_point = paste0(decade_start, "-01-01T00:00:00Z")
+
+    slice_constraints = list(
+        time = c(time_point, time_point),
+        longitude = constraints_geo$longitude,
+        latitude = constraints_geo$latitude
+    )
+
+    download_dir = file.path("./data/bio-oracle-2", scenario_value, decade_start)
+    dir.create(download_dir, recursive = TRUE, showWarnings = FALSE)
+
+    slice_rasters = sapply(
+        scenario_layers$dataset_id,
+        function(id) download_layers(
+            id,
+            constraints = slice_constraints,
+            directory = download_dir
+        ),
+        simplify = TRUE
+    )
+
+    return(slice_rasters)
+}
+
+slice_to_brick = function(list_of_rasters) {
+  brick = rast(list_of_rasters)
+  depths = brick |> names() |> str_extract("depth[:letter:]+")
+  var_stat = brick |> 
+    varnames() |> 
+    as_tibble() |> 
+    separate_wider_delim("value",delim="_", names=c("var", "stat"))
+  
+  prev_longnames = longnames(brick)
+  longnames(brick) = paste0(prev_longnames, " [", depths ,"]")
+  names(brick) = paste(var_stat$var, depths, var_stat$stat, sep = "_")
+  return(brick)
+}
+```
+
 
 ## Range and study area
 
@@ -38,6 +85,7 @@ Load the species range from IUCN and 5° buffer to define an area of the study.
 seal_range = vect("data/iucn/Pagophilus_groenlandicus.shp")
 bbox = ext(seal_range) |> extend(5)
 bbox_vect = bbox |> as.lines(crs="EPSG:4326")
+# writeVector(bbox_vect, "bbox.geojson") 
 # land = ne_download(scale=110, type="land", category = "physical", returnclass = "sv")
 land = vect("land.geojson")
 
@@ -53,9 +101,25 @@ saveRDS(constraints_geo, file="constraints_geo.Rda")
 ```
 
 ```{r}
-plot(seal_range, col="#bcbddc", xlim=c(-170, 170), ylim=c(90, -80))
-plot(land, col="#f0f0f0", add=T)
-lines(bbox, col="#756bb1")
+# m = 
+  tm_shape(land) +
+  tm_polygons(fill = '#f0f0f0') +
+tm_shape(seal_range) +
+  tm_polygons(fill = "#bcbddc") +
+tm_graticules(col = 'grey') +
+tm_shape(bbox |> vect(crs = "EPSG:4326")) +
+  tm_lines(col = "#756bb1", lwd = 2) +
+tm_layout(frame=FALSE) +
+tm_crs(crs = "+proj=mill")
+
+# tmap_save(m, "m.png")
+```
+
+
+```{r}
+# plot(seal_range, col="#bcbddc", xlim=c(-170, 170), ylim=c(90, -80))
+# plot(land, col="#f0f0f0", add=T)
+# lines(bbox, col="#756bb1")
 ```
 
 ## Bio-ORACLE
@@ -91,51 +155,7 @@ saveRDS(layers, "layers.Rda")
 layers |> select(var_depth_humane, var_depth) |> distinct() |> print.data.frame()
 ```
 
-```{r}
-download_slice = function(scenario_value, decade_start, layers_to_filter) {
-    scenario_layers = layers_to_filter |> 
-        filter(scenario == scenario_value)
 
-    time_point = paste0(decade_start, "-01-01T00:00:00Z")
-
-    slice_constraints = list(
-        time = c(time_point, time_point),
-        longitude = constraints_geo$longitude,
-        latitude = constraints_geo$latitude
-    )
-
-    download_dir = file.path("./data/bio-oracle-2", scenario_value, decade_start)
-    dir.create(download_dir, recursive = TRUE, showWarnings = FALSE)
-
-    slice_rasters = sapply(
-        scenario_layers$dataset_id,
-        function(id) download_layers(
-            id,
-            constraints = slice_constraints,
-            directory = download_dir
-        ),
-        simplify = TRUE
-    )
-
-    return(slice_rasters)
-}
-```
-
-```{r}
-slice_to_brick = function(list_of_rasters) {
-  brick = rast(list_of_rasters)
-  depths = brick |> names() |> str_extract("depth[:letter:]+")
-  var_stat = brick |> 
-    varnames() |> 
-    as_tibble() |> 
-    separate_wider_delim("value",delim="_", names=c("var", "stat"))
-  
-  prev_longnames = longnames(brick)
-  longnames(brick) = paste0(prev_longnames, " [", depths ,"]")
-  names(brick) = paste(var_stat$var, depths, var_stat$stat, sep = "_")
-  return(brick)
-}
-```
 
 
 
@@ -335,6 +355,7 @@ And target raster
 ```{r}
 seal_range = vect("data/iucn/Pagophilus_groenlandicus.shp")
 ocean_mask = ifel(is.na(baseline_features_brick[[1]]), NA, 1)
+saveRDS(ocean_mask, file="ocean_mask.Rda")
 ```
 
 ```{r}
@@ -359,9 +380,8 @@ COLUMNS = 5
 nblocks = ROWS * COLUMNS
 
 all_blocks = 1:(nblocks)
-set.seed(321) # For reproducibility
 
-test_blocks = seq(2, nblocks, by = 2)
+test_blocks = c(2, 8, 14) # across lon and lat in center of aoi
 train_blocks = setdiff(all_blocks, test_blocks)
 ```
 
@@ -370,15 +390,35 @@ block_grid = seal_range_raster |>
     ext() |> 
     st_bbox() |> 
     st_make_grid(n = c(COLUMNS, ROWS)) |> 
-    st_sf() |> 
+    st_sf(crs = "EPSG:4326") |> 
     mutate(block_id = row_number()) |> 
     mutate(type = ifelse(block_id %in% test_blocks, "Test (Hold-out)", "Train"))
+
+saveRDS(block_grid, file="block_grid.Rda")
 ```
 
 ```{r}
 block_raster = block_grid |> 
     rasterize(seal_range_raster, field = "block_id")
 ```
+
+
+```{r}
+fig2 = tm_shape(land) +
+  tm_polygons(fill = '#f0f0f0') +
+tm_shape(seal_range) +
+  tm_polygons(fill = "#bcbddc") +
+tm_shape(block_grid) +
+  tm_lines(col = "darkgreen", lwd = 1) +
+tm_shape(block_grid |> filter(type == "Test (Hold-out)")) +
+  tm_lines(col = "cyan", lwd = 3) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig2, "fig2.png")
+fig2
+```
+
 
 ```{r}
 plot(seal_range_raster$layer)
@@ -451,7 +491,7 @@ params = list(
 
 ```{r}
 cat_model = catboost.train(train_pool, test_pool = test_pool, params = params)
-saveRDS(cat_model, "cat_model.Rda")
+# saveRDS(cat_model, "cat_model.Rda")
 ```
 #### Catboost Result
 
@@ -471,6 +511,36 @@ baseline_prediction_raster[target_features$cell] = preds_prob
 ```
 
 ```{r}
+fig3 =
+tm_shape(baseline_prediction_raster$layer) +
+  tm_raster(
+    col.scale = tm_scale_continuous(
+      limits = c(0, 1),
+      values = "matplotlib.inferno"
+    ),
+    col.legend = tm_legend(
+      title = "Probability",
+      title.size = 0.7,
+      text.size = 0.7,
+      reverse = TRUE,
+      position = tmap::tm_pos_in("right", "bottom"),
+      frame = FALSE
+    )
+  ) +
+# tm_shape(land) +
+#   tm_polygons(fill = '#f0f0f0', lwd = 0) +
+tm_shape(seal_range) +
+  tm_lines(col = "cyan", lwd = 1) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig3, "fig3.png")
+fig3
+```
+
+
+
+```{r}
 plot(baseline_prediction_raster$layer)
 plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
 ```
@@ -478,7 +548,7 @@ plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
 #### Post-processing
 
 ```{r}
-plot(seal_range_raster)
+plot(seal_range_raster$layer)
 ```
 
 
@@ -489,6 +559,33 @@ distance_decay = exp(-0.000001 * range_distance) |>
 ```
 
 ```{r}
+fig4 =
+tm_shape(distance_decay) +
+  tm_raster(
+    col.scale = tm_scale_continuous(
+      limits = c(0, 1),
+      values = "viridis"
+    ),
+    col.legend = tm_legend(
+      title = "Distance decay",
+      title.size = 0.7,
+      text.size = 0.7,
+      reverse = TRUE,
+      position = tmap::tm_pos_in("right", "bottom"),
+      frame = FALSE
+    )
+  ) +
+tm_shape(seal_range) +
+  tm_lines(col = "cyan", lwd = 1) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig4, "fig4.png")
+fig4
+```
+
+
+```{r}
 plot(distance_decay)
 ```
 
@@ -497,19 +594,127 @@ baseline_prediction_raster$layer_dist = baseline_prediction_raster$layer * dista
 ```
 
 ```{r}
+fig5 =
+tm_shape(baseline_prediction_raster$layer_dist) +
+  tm_raster(
+    col.scale = tm_scale_continuous(
+      limits = c(0, 1),
+      values = "matplotlib.inferno"
+    ),
+    col.legend = tm_legend(
+      title = "Probability \n w/ distance decay",
+      title.size = 0.7,
+      text.size = 0.7,
+      reverse = TRUE,
+      position = tmap::tm_pos_in("right", "bottom"),
+      frame = FALSE
+    )
+  ) +
+tm_shape(seal_range) +
+  tm_lines(col = "cyan", lwd = 1) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig5, "fig5.png")
+fig5
+```
+
+
+```{r}
 plot(baseline_prediction_raster$layer_dist)
 plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
 ```
 
+
 ```{r}
-plot(ifel(baseline_prediction_raster$layer_dist > 0.7, 1, 0))
+threshold_smooth_baseline_prediction_raster = ifel(baseline_prediction_raster$layer_dist > 0.7, 1, 0) |> 
+  focal(w = 9, fun = "modal", na.policy="omit", na.rm=TRUE) |> 
+  as.factor()
+```
+
+```{r}
+fig6 =
+tm_shape(threshold_smooth_baseline_prediction_raster) +
+  tm_raster(
+    # palette(c("#140b34", "#f6d746")), labels = c("0", "1"),
+    # title = "My Values"
+    col.scale = tm_scale_ordinal(values = c("#140b34", "#f6d746")),
+    col.legend = tm_legend(
+      title = "Predicted range",
+      title.size = 0.7,
+      text.size = 0.7,
+      reverse = TRUE,
+      position = tmap::tm_pos_in("right", "bottom"),
+      frame = FALSE
+    )
+  ) +
+tm_shape(land) +
+  tm_polygons(fill = '#f0f0f0', lwd = 0) +
+tm_shape(seal_range) +
+  tm_lines(col = "cyan", lwd = 1) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig6, "fig6.png")
+fig6
+```
+
+```{r}
+plot(threshold_smooth_baseline_prediction_raster)
 plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
 ```
 
 
 #### Interpret
 
-Maps
+##### Maps
+
+```{r}
+diff = seal_range_raster$layer * 2 + threshold_smooth_baseline_prediction_raster |> 
+  as.factor()
+```
+
+```{r}
+fig7 =
+tm_shape(diff) +
+  tm_raster(
+    # palette(c("#140b34", "#f6d746")), labels = c("0", "1"),
+    # title = "My Values"
+    col.scale = tm_scale_ordinal(
+      values = c("#fafafa", "#ffeda0", "#fee5d9", "#c2e699"),
+      labels = c("True Negative", "False Positive", "False Negative", "True Positive")
+    ),
+    col.legend = tm_legend(
+      title = "Predicted range",
+      title.size = 0.7,
+      text.size = 0.7,
+      reverse = TRUE,
+      position = tmap::tm_pos_in("right", "bottom"),
+      frame = FALSE
+    )
+  ) +
+tm_shape(land) +
+  tm_polygons(fill = '#f0f0f0', lwd = 0) +
+tm_shape(seal_range) +
+  tm_lines(col = "cyan", lwd = 1) +
+tm_graticules(lines = FALSE) +
+tm_layout(frame=FALSE, bbox = block_grid)
+
+tmap_save(fig7, "fig7.png")
+fig7
+```
+
+
+```{r}
+plot(
+  diff,
+  type="classes",
+  col=c("grey", "green", "red", "darkseagreen4"),
+  # col=c("grey", "#7fc97f", "#fdc086", "#beaed4"),
+  # levels=c("0 → 0", "0 → 1", "1 → 0", "1 → 1"),
+  levels=c("00", "01", "10", "11")
+)
+```
 
 
 
@@ -517,7 +722,7 @@ Maps
 
 
 
-Plots
+##### Plots
 
 ```{r}
 explainer_cat = explain(
@@ -531,34 +736,364 @@ explainer_cat = explain(
 
 ```{r}
 vi_cat = model_parts(explainer_cat)
-plot(vi_cat)
+
+png("feature_importance.png", width = 2000, height = 1000, units = "px", res = 300)
+print(plot(vi_cat, title = "", subtitle = ""))
+dev.off()
 ```
 
 ```{r}
 pdp_cat = lapply(selected_layers$names, function(X) model_profile(explainer_cat, variables = X)) 
-plot(pdp_cat)
+png("partial_dependence_profile.png", width = 2000, height = 1800, units = "px", res = 300)
+print(plot(pdp_cat, title = "", subtitle = ""))
+dev.off()
 ```
 
 ```{r}
 mp_cat = model_performance(explainer_cat)
-plot(mp_cat, geom = "boxplot")
-plot(mp_cat, geom = "roc") # Or geom = "boxplot" for residuals
+png("roc.png", width = 1800, height = 1800, units = "px", res = 300)
+print(plot(mp_cat, geom = "roc") + geom_line(size = 1))
+dev.off()
 ```
 
 ```{r}
 # Pick a specific "wrong" pixel from your dataframe
-caspian_pixel = train_df[train_df$cell == 120363, ] 
+caspian_pixel = train_df[train_df$cell == 1000, ] 
 
 bd_cat = predict_parts(explainer_cat, new_observation = caspian_pixel)
 plot(bd_cat)
 ```
 
 
+## Predicting
+
+```{r}
+layers = readRDS("layers.Rda")
+selected_layers = readRDS("selected_layers.Rda")
+constraints_geo = readRDS("constraints_geo.Rda")
+
+features_layers = inner_join(selected_layers, layers, by=c("var", "depth"))
+
+ocean_mask = readRDS("ocean_mask.Rda")
+cat_model = readRDS("cat_model.Rda")
+
+seal_range = vect("data/iucn/Pagophilus_groenlandicus.shp")
+seal_range_raster = rasterize(
+  seal_range, 
+  baseline_features_brick[[1]],
+  field = "",
+  background = 0
+) |> 
+  mask(ocean_mask)
+
+years = seq(2030, 2090, 10)
+scenarios = c("ssp119", "ssp126", "ssp245", "ssp370", "ssp460", "ssp585")
+
+DISTANCE_DECAY_FACTOR = -0.000001
+THRESHOLD = 0.7
+SAVE_FOLDER = "results"
+```
+
+```{r}
+baseline_rasters = download_slice("baseline", 2010, features_layers)
+baseline_brick = slice_to_brick(baseline_rasters) |> 
+  subset(c(selected_layers$names)) |> 
+  mask(ocean_mask)
+baseline_df = baseline_brick |> 
+    as.data.frame(cells = TRUE, na.rm=TRUE)
+baseline_pool = catboost.load_pool(baseline_df |> select(-cell))
+baseline_prediction = catboost.predict(cat_model, baseline_pool, prediction_type = 'Probability')
+baseline_prediction_r = rast(baseline_brick[[1]])
+baseline_prediction_r[baseline_df$cell] = baseline_prediction
+names(baseline_prediction_r) = c("prediction")
+plot(baseline_prediction_r, range = c(0, 0.9))
+
+range_distance = gridDist(seal_range_raster, target=1)
+distance_decay = exp(DISTANCE_DECAY_FACTOR * range_distance) |> 
+  subst(NA, 0)
+baseline_prediction_r_dist = baseline_prediction_r$prediction * distance_decay
+plot(baseline_prediction_r_dist)
+
+baseline_prediction_r_dist_thresh = ifel(baseline_prediction_r_dist$prediction > THRESHOLD, 1, 0)
+plot(baseline_prediction_r_dist_thresh)
+
+baseline_prediction_r_dist_thresh_9 = baseline_prediction_r_dist_thresh |> 
+  focal(w = 9, fun = "modal", na.policy="omit", na.rm=TRUE)
+writeRaster(baseline_prediction_r_dist_thresh_9, sprintf("%s/tif/smooth_baseline_2010.tif", SAVE_FOLDER), overwrite = TRUE)
+png(filename = sprintf("%s/png/smooth_baseline_2010.png", SAVE_FOLDER), width = 1800, height = 900, res = 300)
+plot(baseline_prediction_r_dist_thresh_9)
+dev.off()
+```
+
+
+```{r}
+predict_by_scenario_and_year = function(scenario, year) {
+  print(paste(scenario, year))
+  start_time = Sys.time()
+  rasters = download_slice(scenario, year, features_layers)
+  brick = slice_to_brick(rasters) |> 
+    subset(c(selected_layers$names)) |> 
+    mask(ocean_mask)
+  df = brick |> 
+      as.data.frame(cells = TRUE, na.rm=TRUE)
+  pool = catboost.load_pool(df |> select(-cell))
+  prediction = catboost.predict(cat_model, pool, prediction_type = 'Probability')
+  prediction_r = rast(brick[[1]])
+  prediction_r[df$cell] = prediction
+  names(prediction_r) = c("prediction")
+  writeRaster(prediction_r, sprintf("%s/tif/raw_%s_%d.tif", SAVE_FOLDER, scenario, year))
+  png(
+    filename = sprintf("%s/png/raw_%s_%d.png", SAVE_FOLDER, scenario, year),
+    width = 1800, 
+    height = 900, 
+    res = 300
+  )
+  plot(prediction_r, range = c(0, 0.9))
+  dev.off()
+  
+  prev_decade = year - 10
+  invalid_year_scenario = prev_decade == 2030 & scenario == "ssp585" # ssp585 2030 seems out of place
+  if (year == 2030 | invalid_year_scenario) {
+    origin_raster = rast(sprintf("%s/tif/smooth_baseline_2010.tif", SAVE_FOLDER))
+  } else {
+    origin_raster = rast(sprintf("%s/tif/smooth_%s_%d.tif", SAVE_FOLDER, scenario, prev_decade))
+  }
+  range_distance = gridDist(origin_raster, target=1)
+  distance_decay = exp(DISTANCE_DECAY_FACTOR * range_distance) |> 
+    subst(NA, 0)
+  prediction_r_dist = prediction_r$prediction * distance_decay
+  writeRaster(prediction_r_dist, sprintf("%s/tif/dist_%s_%d.tif", SAVE_FOLDER, scenario, year))
+  png(
+    filename = sprintf("%s/png/dist_%s_%d.png", SAVE_FOLDER, scenario, year),
+    width = 1800,
+    height = 900,
+    res = 300
+  )
+  plot(prediction_r_dist, range = c(0, 0.9))
+  dev.off()
+  
+  prediction_r_threshold = ifel(prediction_r_dist$prediction > THRESHOLD, 1, 0)
+  writeRaster(prediction_r_threshold, sprintf("%s/tif/threshold_%s_%d.tif", SAVE_FOLDER, scenario, year))
+  png(
+    filename = sprintf("%s/png/threshold_%s_%d.png", SAVE_FOLDER, scenario, year), 
+    width = 1800, 
+    height = 900, 
+    res = 300
+  )
+  plot(prediction_r_threshold)
+  dev.off()
+  
+  prediction_r_smooth = prediction_r_threshold |> 
+    focal(w = 9, fun = "modal", na.policy="omit", na.rm=TRUE)
+  writeRaster(prediction_r_smooth, sprintf("%s/tif/smooth_%s_%d.tif", SAVE_FOLDER, scenario, year))
+  png(
+    filename = sprintf("%s/png/smooth_%s_%d.png", SAVE_FOLDER, scenario, year),
+    width = 1800,
+    height = 900, 
+    res = 300
+  )
+  plot(prediction_r_smooth)
+  dev.off()
+  print(Sys.time() - start_time)
+}
+```
+
+```{r}
+start_time = Sys.time()
+sapply(scenarios, function(s) {
+  sapply(years, function(y) {
+    predict_by_scenario_and_year(s, y)
+  })
+})
+print(Sys.time() - start_time)
+```
+
+
+## Illustrations
+
+```{r}
+layout_bbox = readRDS("block_grid.Rda")
+r0 = rast("./results7/tif/smooth_baseline_2010.tif") |> as.factor()
+r = rast("./results7/tif/smooth_ssp119_2030.tif") |> as.factor()
+# Find pixels that lost value 1
+empty_pixels_mask = (r0 == 0) & (r == 0)
+lost_pixels_mask = (r0 == 1) & (r == 0)
+added_pixels_mask = (r0 == 0) & (r == 1)
+saved_pixels_mask = (r0 == 1) & (r == 1)
+
+combined_raster <- (empty_pixels_mask * 1) + 
+                   (lost_pixels_mask * 2) + 
+                   (added_pixels_mask * 3) + 
+                   (saved_pixels_mask * 4)
+
+# 2. (Optional) Set up categorical levels for easy plotting and inspection
+levels(combined_raster) <- data.frame(
+  id = 1:4, 
+  category = c("Empty", "Lost", "Added", "Saved")
+)
+
+# Plot the result with categorical colors
+plot(combined_raster, col = c("gray", "red", "green", "blue"))
+
+plot(empty_pixels_mask)
+
+# 2. Get the true geographic area of the lost pixels
+lost_area_df <- expanse(lost_pixels_mask, byValue = TRUE, unit = "km")
+lost_area    <- lost_area_df[lost_area_df$value == 1, "area"]
+
+# 3. Get the true geographic area of the total baseline (where r0 == 1)
+r0_area_df   <- expanse(r0, byValue = TRUE, unit = "km")
+r0_base_area <- r0_area_df[r0_area_df$value == 1, "area"]
+
+# 4. Calculate the percentage of baseline area lost
+percent_lost <- (-lost_area / r0_base_area) * 100
+percent_lost_label = sprintf("%+.1f%%", percent_lost)
+
+
+print(percent_lost_label)
+# fig8 =
+tm_shape(combined_raster) +
+  tm_raster(
+    col.scale = tm_scale_ordinal(
+      values = c("#fafafa", "#fc9272", "#ffeda0", "#c2e699"),
+      labels = c("Empty", "Lost", "Expanded", "Preserved"),
+      value.na = '#eeeeee'
+    ),
+    col.legend = tm_legend_hide()
+  ) +
+tm_layout(frame=FALSE, bbox = layout_bbox) +
+tm_credits("SSP 460 - 2060", group_id = "my_text", size = 1.5) +
+tm_credits(percent_lost_label, color = "red", group_id = "my_text", size = 4) +
+  tm_components(
+  group_id = "my_text",
+  stack = "vertical",
+  position = tm_pos_in(pos.h = "right", pos.v = "bottom", align.h = "right")
+)
+
+# tmap_save(fig8, "fig8.png")
+# fig7
+```
+
+```{r}
+BASELINE_RASTER = rast("./results7/tif/smooth_baseline_2010.tif") |> 
+  as.factor()
+BASELINE_AREA = BASELINE_RASTER |> 
+  expanse(byValue = TRUE, unit = "km") |> 
+  subset(value == 1, select = "area", drop = TRUE)
+BBOX = layout_bbox
+  
+make_facet = function(tif_path) {
+  r = rast(tif_path) |> 
+    as.factor()
+  
+  empty_pixels_mask = (BASELINE_RASTER == 0) & (r == 0)
+  added_pixels_mask = (BASELINE_RASTER == 0) & (r == 1)
+  lost_pixels_mask = (BASELINE_RASTER == 1) & (r == 0)
+  saved_pixels_mask = (BASELINE_RASTER == 1) & (r == 1)
+
+  combined_raster = (empty_pixels_mask * 1) + 
+                     (added_pixels_mask * 2) + 
+                     (lost_pixels_mask * 3) + 
+                     (saved_pixels_mask * 4)
+  
+  
+  lost_pixels_area = lost_pixels_mask |> 
+    expanse(byValue = TRUE, unit = "km") |> 
+    subset(value == 1, select = "area", drop = TRUE)
+  delta = (-lost_pixels_area / BASELINE_AREA) * 100
+  delta_string = sprintf("%+.1f%%", delta)
+  
+
+  filename = basename(tif_path) |> tools::file_path_sans_ext()
+  parts = strsplit(filename, "_")
+  scenario = parts[[1]][2] |> toupper()
+  year = parts[[1]][3]
+  title = paste(scenario, "-", year)
+  
+
+  print(delta)
+  fig =
+  tm_shape(combined_raster) +
+    tm_raster(
+      col.scale = tm_scale_ordinal(
+        values = c("#fafafa", "#ffeda0", "#fc9272", "#c2e699"),
+        labels = c("Empty", "Lost", "Expanded", "Preserved"),
+        value.na = '#eeeeee'
+      ),
+      col.legend = tm_legend_hide()
+    ) +
+  tm_layout(frame=FALSE, bbox = BBOX) +
+  tm_credits(title, group_id = "my_text", size = 1.5) +
+  tm_credits(delta_string, color = "darkred", group_id = "my_text", size = 3) +
+  tm_components(
+    group_id = "my_text",
+    stack = "vertical",
+    position = tm_pos_in(pos.h = "right", pos.v = "bottom", align.h = "right")
+  )
+  
+  tmap_save(fig, sprintf("./figures/%s.png", filename))
+}
+```
+
+```{r}
+res_tifs = list.files("results7/tif", full.names = TRUE)
+smooth_tifs = str_subset(res_tifs, "smooth") |> 
+  str_subset("baseline|ssp585_2030", negate = TRUE)
+sapply(smooth_tifs, make_facet)
+
+baseline_fig = tm_shape(BASELINE_RASTER) +
+  tm_raster(
+    col.scale = tm_scale_ordinal(
+      values = c("#140b34", "#f6d746"),
+      value.na = '#f0f0f0'
+    ),
+    col.legend = tm_legend_hide()
+  ) +
+tm_layout(frame=FALSE, bbox = block_grid) +
+tm_credits("Baseline - 2010", group_id = "my_text", size = 1.5) +
+tm_components(
+  group_id = "my_text",
+  stack = "vertical",
+  position = tm_pos_in(pos.h = "right", pos.v = "bottom", align.h = "right")
+)
+
+tmap_save(baseline_fig, "./figures/smooth_baseline2010.png")
+```
 
 
 
 
 
+```{r}
+rerender_raster = function(tif_path) {
+  r = rast(tif_path)
+  png_path = str_replace_all(tif_path, "tif", "png")
+  png(
+    filename = png_path,
+    width = 1800,
+    height = 900, 
+    res = 300
+  )
+  plot(r, range = c(0, 0.9))
+  dev.off()
+  print(png_path)
+}
+```
+
+```{r}
+res_tifs = list.files("results7/tif", full.names = TRUE)
+continuous_tifs = str_subset(res_tifs, "raw|dist")
+sapply(continuous_tifs, rerender_raster)
+```
+
+```{r}
+plot(ifel(r$prediction > 0.7, 1, 0))
+plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
+```
+
+```{r}
+ifel(r$prediction > 0.7, 1, 0) |> writeRaster("r.tif")
+```
 
  
 

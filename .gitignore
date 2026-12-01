@@ -45,3 +45,6 @@ docs/
 po/*~
 # RStudio Connect folder
 rsconnect/
+
+text/
+data/
