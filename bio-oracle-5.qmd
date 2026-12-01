@@ -1,5 +1,5 @@
 ---
-title: "bio-oracle-5"
+title: "Harp seal range projections from Bio-ORACLE v3.0 environmental rasters (CatBoost)"
 format: html
 ---
 
@@ -12,7 +12,6 @@ library(tibble)
 library(stringr)
 
 library(terra)
-
 library(biooracler)
 library(sf)
 library(ggplot2)
@@ -20,15 +19,8 @@ library(ggcorrplot)
 library(tmap)
 
 library(usdm)
-
 library(catboost)
-
 library(DALEX)
-library(pdp)
-# library(ggspatial)
-# library(rnaturalearth)
-# library(tidyterra)
-# source("./scripts/degree_labels.R")
 ```
 ## Utility functions
 
@@ -84,9 +76,9 @@ Load the species range from IUCN and 5° buffer to define an area of the study.
 ```{r}
 seal_range = vect("data/iucn/Pagophilus_groenlandicus.shp")
 bbox = ext(seal_range) |> extend(5)
-bbox_vect = bbox |> as.lines(crs="EPSG:4326")
-# writeVector(bbox_vect, "bbox.geojson") 
-# land = ne_download(scale=110, type="land", category = "physical", returnclass = "sv")
+
+# land.geojson: Natural Earth 110m physical, downloaded once with
+# land = ne_download(scale = 110, type = "land", category = "physical", returnclass = "sv")
 land = vect("land.geojson")
 
 lon_range = c(bbox$xmin, bbox$xmax)
@@ -98,28 +90,6 @@ constraints_geo = list(
 )
 
 saveRDS(constraints_geo, file="constraints_geo.Rda")
-```
-
-```{r}
-# m = 
-  tm_shape(land) +
-  tm_polygons(fill = '#f0f0f0') +
-tm_shape(seal_range) +
-  tm_polygons(fill = "#bcbddc") +
-tm_graticules(col = 'grey') +
-tm_shape(bbox |> vect(crs = "EPSG:4326")) +
-  tm_lines(col = "#756bb1", lwd = 2) +
-tm_layout(frame=FALSE) +
-tm_crs(crs = "+proj=mill")
-
-# tmap_save(m, "m.png")
-```
-
-
-```{r}
-# plot(seal_range, col="#bcbddc", xlim=c(-170, 170), ylim=c(90, -80))
-# plot(land, col="#f0f0f0", add=T)
-# lines(bbox, col="#756bb1")
 ```
 
 ## Bio-ORACLE
@@ -174,14 +144,14 @@ baseline_rasters = download_slice("baseline", 2010, layers)
 baseline_brick = slice_to_brick(baseline_rasters)
 ```
 
-300 hundred layers seem too many for a controlled analysis
+300 layers is too many for a controlled analysis
 
 ```{r}
 nlyr(baseline_brick)
 ```
 ### Filter by ecology
 
-Knowing smth about the species lets clean up variables before any formal analysis of variables releations
+Knowing something about the species ecology lets us clean up variables before any formal analysis of variable relations
 
 ```{r}
 filtered_layers = tibble(
@@ -289,7 +259,7 @@ high_cor_pairs_vif <- corr_matrix_vif |>
 # 3 are highly correlated
 print.data.frame(high_cor_pairs_vif)
 ```
-Having high correlation pairs and VIF values we manually select variables we can interpret
+Based on the high-correlation pairs and VIF values we manually select the interpretable variables
 
 ```{r}
 manually_selected_vars = c(
@@ -415,20 +385,10 @@ tm_shape(block_grid |> filter(type == "Test (Hold-out)")) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig2, "fig2.png")
+tmap_save(fig2, "figures/fig2.png")
 fig2
 ```
 
-
-```{r}
-plot(seal_range_raster$layer)
-plot(vect(block_grid), add = TRUE, border = "black", lwd = 1)
-plot(
-    vect(block_grid |> filter(type == "Test (Hold-out)")), 
-    add = TRUE, 
-    border = "red", 
-    lwd = 3)
-```
 
 ```{r}
 seal_range_raster$block_id = block_raster$block_id
@@ -491,7 +451,7 @@ params = list(
 
 ```{r}
 cat_model = catboost.train(train_pool, test_pool = test_pool, params = params)
-# saveRDS(cat_model, "cat_model.Rda")
+saveRDS(cat_model, "cat_model.Rda")
 ```
 #### Catboost Result
 
@@ -527,30 +487,16 @@ tm_shape(baseline_prediction_raster$layer) +
       frame = FALSE
     )
   ) +
-# tm_shape(land) +
-#   tm_polygons(fill = '#f0f0f0', lwd = 0) +
 tm_shape(seal_range) +
   tm_lines(col = "cyan", lwd = 1) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig3, "fig3.png")
+tmap_save(fig3, "figures/fig3.png")
 fig3
 ```
 
-
-
-```{r}
-plot(baseline_prediction_raster$layer)
-plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
-```
-
 #### Post-processing
-
-```{r}
-plot(seal_range_raster$layer)
-```
-
 
 ```{r}
 range_distance = gridDist(seal_range_raster, target=1)
@@ -580,13 +526,8 @@ tm_shape(seal_range) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig4, "fig4.png")
+tmap_save(fig4, "figures/fig4.png")
 fig4
-```
-
-
-```{r}
-plot(distance_decay)
 ```
 
 ```{r}
@@ -615,16 +556,9 @@ tm_shape(seal_range) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig5, "fig5.png")
+tmap_save(fig5, "figures/fig5.png")
 fig5
 ```
-
-
-```{r}
-plot(baseline_prediction_raster$layer_dist)
-plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
-```
-
 
 ```{r}
 threshold_smooth_baseline_prediction_raster = ifel(baseline_prediction_raster$layer_dist > 0.7, 1, 0) |> 
@@ -636,8 +570,6 @@ threshold_smooth_baseline_prediction_raster = ifel(baseline_prediction_raster$la
 fig6 =
 tm_shape(threshold_smooth_baseline_prediction_raster) +
   tm_raster(
-    # palette(c("#140b34", "#f6d746")), labels = c("0", "1"),
-    # title = "My Values"
     col.scale = tm_scale_ordinal(values = c("#140b34", "#f6d746")),
     col.legend = tm_legend(
       title = "Predicted range",
@@ -655,15 +587,9 @@ tm_shape(seal_range) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig6, "fig6.png")
+tmap_save(fig6, "figures/fig6.png")
 fig6
 ```
-
-```{r}
-plot(threshold_smooth_baseline_prediction_raster)
-plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
-```
-
 
 #### Interpret
 
@@ -678,8 +604,6 @@ diff = seal_range_raster$layer * 2 + threshold_smooth_baseline_prediction_raster
 fig7 =
 tm_shape(diff) +
   tm_raster(
-    # palette(c("#140b34", "#f6d746")), labels = c("0", "1"),
-    # title = "My Values"
     col.scale = tm_scale_ordinal(
       values = c("#fafafa", "#ffeda0", "#fee5d9", "#c2e699"),
       labels = c("True Negative", "False Positive", "False Negative", "True Positive")
@@ -700,30 +624,11 @@ tm_shape(seal_range) +
 tm_graticules(lines = FALSE) +
 tm_layout(frame=FALSE, bbox = block_grid)
 
-tmap_save(fig7, "fig7.png")
+tmap_save(fig7, "figures/fig7.png")
 fig7
 ```
 
-
-```{r}
-plot(
-  diff,
-  type="classes",
-  col=c("grey", "green", "red", "darkseagreen4"),
-  # col=c("grey", "#7fc97f", "#fdc086", "#beaed4"),
-  # levels=c("0 → 0", "0 → 1", "1 → 0", "1 → 1"),
-  levels=c("00", "01", "10", "11")
-)
-```
-
-
-
-
-
-
-
 ##### Plots
-
 ```{r}
 explainer_cat = explain(
   model = cat_model,
@@ -737,33 +642,24 @@ explainer_cat = explain(
 ```{r}
 vi_cat = model_parts(explainer_cat)
 
-png("feature_importance.png", width = 2000, height = 1000, units = "px", res = 300)
+png("figures/feature_importance.png", width = 2000, height = 1000, units = "px", res = 300)
 print(plot(vi_cat, title = "", subtitle = ""))
 dev.off()
 ```
 
 ```{r}
 pdp_cat = lapply(selected_layers$names, function(X) model_profile(explainer_cat, variables = X)) 
-png("partial_dependence_profile.png", width = 2000, height = 1800, units = "px", res = 300)
+png("figures/partial_dependence_profile.png", width = 2000, height = 1800, units = "px", res = 300)
 print(plot(pdp_cat, title = "", subtitle = ""))
 dev.off()
 ```
 
 ```{r}
 mp_cat = model_performance(explainer_cat)
-png("roc.png", width = 1800, height = 1800, units = "px", res = 300)
+png("figures/roc.png", width = 1800, height = 1800, units = "px", res = 300)
 print(plot(mp_cat, geom = "roc") + geom_line(size = 1))
 dev.off()
 ```
-
-```{r}
-# Pick a specific "wrong" pixel from your dataframe
-caspian_pixel = train_df[train_df$cell == 1000, ] 
-
-bd_cat = predict_parts(explainer_cat, new_observation = caspian_pixel)
-plot(bd_cat)
-```
-
 
 ## Predicting
 
@@ -806,16 +702,13 @@ baseline_prediction = catboost.predict(cat_model, baseline_pool, prediction_type
 baseline_prediction_r = rast(baseline_brick[[1]])
 baseline_prediction_r[baseline_df$cell] = baseline_prediction
 names(baseline_prediction_r) = c("prediction")
-plot(baseline_prediction_r, range = c(0, 0.9))
 
 range_distance = gridDist(seal_range_raster, target=1)
 distance_decay = exp(DISTANCE_DECAY_FACTOR * range_distance) |> 
   subst(NA, 0)
 baseline_prediction_r_dist = baseline_prediction_r$prediction * distance_decay
-plot(baseline_prediction_r_dist)
 
 baseline_prediction_r_dist_thresh = ifel(baseline_prediction_r_dist$prediction > THRESHOLD, 1, 0)
-plot(baseline_prediction_r_dist_thresh)
 
 baseline_prediction_r_dist_thresh_9 = baseline_prediction_r_dist_thresh |> 
   focal(w = 9, fun = "modal", na.policy="omit", na.rm=TRUE)
@@ -911,77 +804,18 @@ print(Sys.time() - start_time)
 
 ## Illustrations
 
+Each projected decade is compared against the 2010 baseline: common, lost, gained and preserved pixels, plus the net change of predicted range area. Facet maps are saved to `figures/`.
+
 ```{r}
 layout_bbox = readRDS("block_grid.Rda")
-r0 = rast("./results7/tif/smooth_baseline_2010.tif") |> as.factor()
-r = rast("./results7/tif/smooth_ssp119_2030.tif") |> as.factor()
-# Find pixels that lost value 1
-empty_pixels_mask = (r0 == 0) & (r == 0)
-lost_pixels_mask = (r0 == 1) & (r == 0)
-added_pixels_mask = (r0 == 0) & (r == 1)
-saved_pixels_mask = (r0 == 1) & (r == 1)
 
-combined_raster <- (empty_pixels_mask * 1) + 
-                   (lost_pixels_mask * 2) + 
-                   (added_pixels_mask * 3) + 
-                   (saved_pixels_mask * 4)
-
-# 2. (Optional) Set up categorical levels for easy plotting and inspection
-levels(combined_raster) <- data.frame(
-  id = 1:4, 
-  category = c("Empty", "Lost", "Added", "Saved")
-)
-
-# Plot the result with categorical colors
-plot(combined_raster, col = c("gray", "red", "green", "blue"))
-
-plot(empty_pixels_mask)
-
-# 2. Get the true geographic area of the lost pixels
-lost_area_df <- expanse(lost_pixels_mask, byValue = TRUE, unit = "km")
-lost_area    <- lost_area_df[lost_area_df$value == 1, "area"]
-
-# 3. Get the true geographic area of the total baseline (where r0 == 1)
-r0_area_df   <- expanse(r0, byValue = TRUE, unit = "km")
-r0_base_area <- r0_area_df[r0_area_df$value == 1, "area"]
-
-# 4. Calculate the percentage of baseline area lost
-percent_lost <- (-lost_area / r0_base_area) * 100
-percent_lost_label = sprintf("%+.1f%%", percent_lost)
-
-
-print(percent_lost_label)
-# fig8 =
-tm_shape(combined_raster) +
-  tm_raster(
-    col.scale = tm_scale_ordinal(
-      values = c("#fafafa", "#fc9272", "#ffeda0", "#c2e699"),
-      labels = c("Empty", "Lost", "Expanded", "Preserved"),
-      value.na = '#eeeeee'
-    ),
-    col.legend = tm_legend_hide()
-  ) +
-tm_layout(frame=FALSE, bbox = layout_bbox) +
-tm_credits("SSP 460 - 2060", group_id = "my_text", size = 1.5) +
-tm_credits(percent_lost_label, color = "red", group_id = "my_text", size = 4) +
-  tm_components(
-  group_id = "my_text",
-  stack = "vertical",
-  position = tm_pos_in(pos.h = "right", pos.v = "bottom", align.h = "right")
-)
-
-# tmap_save(fig8, "fig8.png")
-# fig7
-```
-
-```{r}
-BASELINE_RASTER = rast("./results7/tif/smooth_baseline_2010.tif") |> 
+BASELINE_RASTER = rast("./results/tif/smooth_baseline_2010.tif") |> 
   as.factor()
 BASELINE_AREA = BASELINE_RASTER |> 
   expanse(byValue = TRUE, unit = "km") |> 
   subset(value == 1, select = "area", drop = TRUE)
 BBOX = layout_bbox
-  
+
 make_facet = function(tif_path) {
   r = rast(tif_path) |> 
     as.factor()
@@ -992,10 +826,9 @@ make_facet = function(tif_path) {
   saved_pixels_mask = (BASELINE_RASTER == 1) & (r == 1)
 
   combined_raster = (empty_pixels_mask * 1) + 
-                     (added_pixels_mask * 2) + 
-                     (lost_pixels_mask * 3) + 
-                     (saved_pixels_mask * 4)
-  
+                    (added_pixels_mask * 2) + 
+                    (lost_pixels_mask * 3) + 
+                    (saved_pixels_mask * 4)
   
   lost_pixels_area = lost_pixels_mask |> 
     expanse(byValue = TRUE, unit = "km") |> 
@@ -1003,21 +836,19 @@ make_facet = function(tif_path) {
   delta = (-lost_pixels_area / BASELINE_AREA) * 100
   delta_string = sprintf("%+.1f%%", delta)
   
-
   filename = basename(tif_path) |> tools::file_path_sans_ext()
   parts = strsplit(filename, "_")
   scenario = parts[[1]][2] |> toupper()
   year = parts[[1]][3]
   title = paste(scenario, "-", year)
   
-
   print(delta)
   fig =
   tm_shape(combined_raster) +
     tm_raster(
       col.scale = tm_scale_ordinal(
         values = c("#fafafa", "#ffeda0", "#fc9272", "#c2e699"),
-        labels = c("Empty", "Lost", "Expanded", "Preserved"),
+        labels = c("Empty", "Expanded", "Lost", "Preserved"),
         value.na = '#eeeeee'
       ),
       col.legend = tm_legend_hide()
@@ -1036,7 +867,7 @@ make_facet = function(tif_path) {
 ```
 
 ```{r}
-res_tifs = list.files("results7/tif", full.names = TRUE)
+res_tifs = list.files("results/tif", full.names = TRUE)
 smooth_tifs = str_subset(res_tifs, "smooth") |> 
   str_subset("baseline|ssp585_2030", negate = TRUE)
 sapply(smooth_tifs, make_facet)
@@ -1049,7 +880,7 @@ baseline_fig = tm_shape(BASELINE_RASTER) +
     ),
     col.legend = tm_legend_hide()
   ) +
-tm_layout(frame=FALSE, bbox = block_grid) +
+tm_layout(frame=FALSE, bbox = layout_bbox) +
 tm_credits("Baseline - 2010", group_id = "my_text", size = 1.5) +
 tm_components(
   group_id = "my_text",
@@ -1059,44 +890,3 @@ tm_components(
 
 tmap_save(baseline_fig, "./figures/smooth_baseline2010.png")
 ```
-
-
-
-
-
-```{r}
-rerender_raster = function(tif_path) {
-  r = rast(tif_path)
-  png_path = str_replace_all(tif_path, "tif", "png")
-  png(
-    filename = png_path,
-    width = 1800,
-    height = 900, 
-    res = 300
-  )
-  plot(r, range = c(0, 0.9))
-  dev.off()
-  print(png_path)
-}
-```
-
-```{r}
-res_tifs = list.files("results7/tif", full.names = TRUE)
-continuous_tifs = str_subset(res_tifs, "raw|dist")
-sapply(continuous_tifs, rerender_raster)
-```
-
-```{r}
-plot(ifel(r$prediction > 0.7, 1, 0))
-plot(seal_range, col=NA, border="cyan", lwd=1, add=T)
-```
-
-```{r}
-ifel(r$prediction > 0.7, 1, 0) |> writeRaster("r.tif")
-```
-
- 
-
-
-
-

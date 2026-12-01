@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this data supplement, please cite the associated paper (see README.md)."
+title: "Harp seal range projections from Bio-ORACLE v3.0 environmental rasters (data supplement)"
+type: software
+authors:
+  - name: "TBD" # TODO: fill in author names
+url: "TBD" # TODO: fill in repository URL
+version: 1.0.0
+date-released: "2026-12-01"
+license: CC-BY-4.0
