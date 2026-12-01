@@ -1,6 +1,6 @@
 # Harp seal range projections from Bio-ORACLE v3.0 — data supplement
 
-Reproducibility repository accompanying the paper: **[PAPER TITLE — to be filled in]**.
+Reproducibility repository accompanying the paper: HABITAT SUITABILITY MODELING OF THE HARP SEAL (PAGOPHILUS GROENLANDICUS) UNDER CMIP6 CLIMATE SCENARIOS.
 
 The repository contains the full analysis pipeline and the resulting maps for a climate-based
 range projection of the harp seal (*Pagophilus groenlandicus*) under CMIP6 Shared Socioeconomic
@@ -29,28 +29,28 @@ Pathways (SSP1-1.9, SSP1-2.6, SSP2-4.5, SSP3-7.0, SSP4-6.0, SSP5-8.5) for the de
 
 ## Repository contents
 
-| Path | Contents |
-| --- | --- |
+| Path               | Contents                                                       |
+| ------------------ | -------------------------------------------------------------- |
 | `bio-oracle-5.qmd` | Main analysis, a single Quarto/R notebook to run top to bottom |
-| `figures/` | Resulting maps (see below) |
-| `land.geojson` | Natural Earth 110 m land mask |
-| `bio-oracle.Rproj` | RStudio project |
+| `figures/`         | Resulting maps (see below)                                     |
+| `land.geojson`     | Natural Earth 110 m land mask                                  |
+| `bio-oracle.Rproj` | RStudio project                                                |
 
 ## Figures
 
-| File | Contents |
-| --- | --- |
-| `figures/fig2.png` | Study area, 5° buffer and spatial blocks (cyan = hold-out blocks) |
-| `figures/fig3.png` | Baseline (2010) predicted occurrence probability |
-| `figures/fig4.png` | Distance-decay kernel |
-| `figures/fig5.png` | Probability after distance decay |
-| `figures/fig6.png` | Thresholded (0.7) and smoothed baseline predicted range |
-| `figures/fig7.png` | Baseline prediction vs. IUCN range: TP / FP / FN / TN |
-| `figures/feature_importance.png` | CatBoost feature importance |
-| `figures/partial_dependence_profile.png` | Partial dependence profiles of the 5 predictors |
-| `figures/roc.png` | ROC curve of the baseline prediction |
-| `figures/smooth_baseline2010.png` | Baseline predicted range |
-| `figures/smooth_<ssp>_<year>.png` | Predicted range per SSP decade vs. baseline (lost / expanded / preserved pixels, with net area change) |
+| File                                     | Contents                                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `figures/fig2.png`                       | Study area, 5° buffer and spatial blocks (cyan = hold-out blocks)                                      |
+| `figures/fig3.png`                       | Baseline (2010) predicted occurrence probability                                                       |
+| `figures/fig4.png`                       | Distance-decay kernel                                                                                  |
+| `figures/fig5.png`                       | Probability after distance decay                                                                       |
+| `figures/fig6.png`                       | Thresholded (0.7) and smoothed baseline predicted range                                                |
+| `figures/fig7.png`                       | Baseline prediction vs. IUCN range: TP / FP / FN / TN                                                  |
+| `figures/feature_importance.png`         | CatBoost feature importance                                                                            |
+| `figures/partial_dependence_profile.png` | Partial dependence profiles of the 5 predictors                                                        |
+| `figures/roc.png`                        | ROC curve of the baseline prediction                                                                   |
+| `figures/smooth_baseline2010.png`        | Baseline predicted range                                                                               |
+| `figures/smooth_<ssp>_<year>.png`        | Predicted range per SSP decade vs. baseline (lost / expanded / preserved pixels, with net area change) |
 
 ## Requirements
 
@@ -86,7 +86,7 @@ so any later section can be re-run without re-executing the earlier ones.
 
 ## Citation
 
-**[PAPER CITATION — to be filled in]**
+**HABITAT SUITABILITY MODELING OF THE HARP SEAL (PAGOPHILUS GROENLANDICUS) UNDER CMIP6 CLIMATE SCENARIOS**
 
 ## License
 

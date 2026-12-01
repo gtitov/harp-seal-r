@@ -29,3 +29,6 @@ _cache/
 
 # Local tooling
 .kilo/
+
+text/
+*.pptx

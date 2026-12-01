@@ -4,7 +4,7 @@ title: "Harp seal range projections from Bio-ORACLE v3.0 environmental rasters (
 type: software
 authors:
   - name: "TBD" # TODO: fill in author names
-url: "TBD" # TODO: fill in repository URL
+url: "https://TBD" # TODO: fill in repository URL
 version: 1.0.0
 date-released: "2026-12-01"
 license: CC-BY-4.0
